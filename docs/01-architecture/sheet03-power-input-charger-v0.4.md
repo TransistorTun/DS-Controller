@@ -1,0 +1,75 @@
+# Sheet [03] POWER INPUT CHARGER — thiết kế v0.4 (2026-12-01)
+
+Phạm vi: cổng USB-C (chỉ 5 V) → TVS → eFuse → BQ25792 (sạc 2S, chạy chế độ boost từ 5 V) → ra SYS và BAT. Mạch bảo vệ pin, đế pin và NTC nằm ở sheet [04]. ESD D+/D− (USBLC6) nằm ở sheet [10].
+
+**Thay đổi v0.4 (2026-12-01, tính lại quanh TPS259470A):** thay 2 cầu phân áp riêng (OVLO 470k/115k, UVLO 100k/47k) bằng **1 chuỗi 3 điện trở 470k–61.9k–120k** như mạch mẫu của TI. Lý do: với cầu UVLO cũ, chân EN/UVLO lên 6.4 V khi VIN = 20 V và 7.9 V ở mức kẹp TVS, vượt giới hạn 6.5 V. UVLO nâng lên ~4.3 V, OVLO lên ~6.5 V để ngưỡng tắt dưới của OVLO luôn > 5.5 V. C_dVdt đổi 220 pF → 1 nF (inrush ~0.1 A). Thêm C_EN 1 nF (đề xuất), AUXOFF để trống + TP.
+
+**Thay đổi v0.3 (2026-12-01 tối):** TVS2200 hết hàng → chốt **TVS1800DRVR** (TI, cùng họ Flat-Clamp, cùng gói WSON-6 DRV0006A, cùng sơ đồ chân). Standoff 18 V, kẹp tối đa 24.7 V @ 40 A 8/20 µs: dư hơn so với giới hạn 28 V ở chân IN của TPS25947. Standoff thấp hơn TVS2200 không ảnh hưởng vì mạch khóa 5 V, không có PD. LCSC C2649846. Không dùng SS34: đó là Schottky chỉnh lưu, không kẹp xung; chống cắm ngược đã có sẵn trong TPS25947 (chịu −15 V, chặn dòng ngược).
+
+**Thay đổi v0.2 so với v0.1:** khóa sạc ở **5 V/2 A** (bạn quyết ngày 2026-12-01, vì 9 V kén củ sạc). Spec gốc ghi "9V/2A hoặc 5V/2A" nên 5 V/2 A vẫn đạt. Hệ quả:
+- Bỏ STUSB4500 và toàn bộ linh kiện đi kèm; bỏ bước ghi NVM. CC1/CC2 chỉ cần điện trở Rd 5.1 kΩ.
+- OVLO của eFuse hạ xuống khoảng 6.1 V (v0.4: 6.5 V): nguồn nào cấp quá 5 V (củ sạc lỗi, nguồn lạ) đều bị cắt.
+- Dòng sạc tự giới hạn bởi công suất vào: khoảng 1.0–1.1 A (ước tính), nên mối lo "mặc định 2 A" của BQ25792 không còn.
+
+Chốt thêm (2026-12-01): dùng 2 chân ADC đọc CC1/CC2 (CC1_SENSE = PA6/ADC1_IN6, CC2_SENSE = PC3/ADC1_IN13) để firmware biết mức dòng của củ sạc USB-C. CHG_CE dùng PD7 (trước là PD_ALERT, nay bỏ), EFUSE_FLT# dùng PB12.
+
+Quyết định giữ nguyên từ v0.1: eFuse TPS25947 (TPS259470A), D+/D− nối cả BQ25792 (nhận dạng BC1.2), NTC SMD sát đế pin, tần số 1.5 MHz + 1 µH (đổi được).
+
+## 1. Ghi chú từ datasheet
+- BQ25792 (SLUSDG1D): PROG 2S → mặc định ICHG 2 A, VSYSMIN 7 V, VREG 8.4 V (Table 8-2). Ở 5 V/2 A dòng sạc thực bị giới hạn ở khoảng 1 A nên không vượt.
+- BQ25792: OVP ngõ vào mặc định 26 V, đặt được 7 V qua thanh ghi VAC_OVP. ILIM_HIZ: V = 1 V + 0.8 Ω × IINDPM; dưới 0.75 V là HiZ.
+- BQ25792 tự nhận dạng nguồn qua D+/D− (BC1.2): cổng máy tính → 500 mA, củ sạc thường → theo ILIM_HIZ.
+- Củ sạc chỉ có USB-C (không có tín hiệu BC1.2) báo khả năng dòng qua mức điện áp trên CC (Rp). Muốn tận dụng đủ 2 A từ loại này, MCU đọc điện áp CC bằng ADC rồi đặt IINDPM.
+- TPS25947 (SLVSFC9C): chân IN tối đa 28 V (abs max), khuyến nghị ≤ 23 V, chịu −15 V. EN/UVLO, OVLO tuyệt đối 6.5 V; EN khuyến nghị ≤ 5 V. ILIM chỉ cho trong bảng tại 549 Ω…6.65 kΩ. Auto-retry 110 ms. Ngược cực: TVS1800 một chiều sẽ dẫn thuận và kẹp ~−1 V (USB-C gần như không thể ngược cực).
+- TVS1800 (SLVSED4A): VRWM 18 V, VBR 19.5–23.8 V, kẹp tối đa 24.7 V @ 40 A; gói DRV0006A bản vẽ 4222173/D (giống TVS2200).
+
+## 2. Linh kiện và giá trị
+| Ký hiệu | Linh kiện | Giá trị / nối | Căn cứ |
+|---|---|---|---|
+| J | USB-C 16 chân TYPE-C-31-M-12 | D+ (A6,B6), D− (A7,B7) → BQ25792 D+/D− và port USB_DP/USB_DN; shield → GND (trực tiếp hay 1 MΩ‖4.7 nF: quyết khi layout) | |
+| Rd | 2 × 5.1 kΩ 1% | CC1 → GND, CC2 → GND | sink USB-C, có tác dụng cả khi pin cạn |
+| CC → MCU | CC1 → **100 kΩ** → PA6 (CC1_ADC), CC2 → **100 kΩ** → PC3 (CC2_ADC); tùy chọn 10 nF tại chân MCU | đọc mức Rp: ~0.25–0.61 V mặc định, ~0.70–1.16 V 1.5 A, ~1.31–2.04 V 3 A (chuẩn USB Type-C) | **sửa 2026-12-02:** 1 kΩ cũ quá nhỏ — khi 3V3 tắt, diode bảo vệ chân MCU kéo CC xuống ~0.7 V, củ sạc 3 A sẽ coi là Ra (cần 0.85–2.45 V) và không cấp VBUS. 100 kΩ chỉ làm CC tụt ~0.06 V |
+| TVS VBUS | **TVS1800DRVR** (18 V standoff, kẹp ≤ 24.7 V @40 A) — symbol `TVS_TI_TVS1800DRVR`, footprint `PKG_WSON-6-2X2_TVS1800` | IN (4,5,6) = VBUS_CONN, GND (1,2,3, EP 7) | thay TVS2200 (hết hàng); eFuse lo việc cắt quá áp |
+| C | 1 µF 50 V X7R | VBUS_CONN | USB-C cho phép ≤ 10 µF trước công tắc |
+| U eFuse | TPS259470ARPWR (auto-retry) | IN (5) = VBUS_CONN, OUT (6) = VBUS_CHG, GND (8) | |
+| R1 / R2 / R3 | 470 k / 61.9 k / 120 k 1% (chuỗi VBUS_CONN–R1–EN/UVLO–R2–OVLO–R3–GND) | UVLO lên 4.30 V (4.24–4.38), xuống 3.91 V (3.86–4.00); OVLO lên 6.52 V (6.43–6.64), xuống 5.92 V (5.85–6.06); dòng chuỗi 7.7 µA @5 V | Eq.10/11, V_UVLO(R)=V_OV(R)=1.183–1.223 V; R1 ≥ 350 k cho trường hợp ngược cực; EN = 5.0 V @ VIN 18 V (≤ 5 V khuyến nghị, ≤ 6.5 V tuyệt đối) |
+| C_EN | 1 nF 50 V X7R tại EN/UVLO (đề xuất) | τ ≈ 131 µs (470k‖181.9k) | lọc xung 8/20 µs: ở mức kẹp TVS 24.7 V, EN không lọc sẽ lên ~6.9 V > 6.5 V |
+| R_ILM | 1.33 kΩ 1%, sát chân 9 | I_LIM 2.51 A typ (≈2.2–2.8 A) > IINDPM tối đa 1.88 A; V_ILM 0.455 V @1.88 A | Eq.7 R=3334/I; R_ILM 549–6650 Ω; chân ILM < 50 pF ký sinh, không kéo dây ra MCU |
+| C_dVdt | 1 nF 50 V C0G | SR 2 V/ms typ (0.73–3.46), t_R(5 V) 2.5 ms; inrush vào ~50 µF (VBUS+PMID của BQ25792) ≈ 100 mA typ (≤ 174 mA); P_inrush ≈ 0.25 W | Eq.3/4 C(pF)=2000/SR; định mức ≥ VIN+5 V |
+| C_ITIMER | 2.2 nF 16 V+ X7R | blanking 1.85 ms typ (1.13–3.19) | Eq.8, ΔV 1.286–1.741 V, I 1.2–2.5 µA |
+| FLT | 10 k kéo lên 3V3 → MCU PB12 (EFUSE_FLT#) | thấp khi quá dòng kéo dài (sau t_ITIMER), quá nhiệt, ILM hở/chạm đất, dòng ngược | Table 7-3 |
+| AUXOFF | để trống + test point | open-drain, cao khi VIN hợp lệ và inrush xong | không có ghi chú "không để trống" |
+| C_OUT | tụ VBUS 10 µF của BQ25792 đặt sát chân OUT | | TI khuyên > 1 µF low-ESR sát OUT |
+| U CHG | BQ25792RQMR | VBUS, VAC1, VAC2 ← VBUS_CHG; ACDRV1/2 → GND | không ACFET |
+| | PROG | 6.04 kΩ 1% → 2S, 1.5 MHz | Table 8-1 |
+| | ILIM_HIZ | REGN–100 k–ILIM–100 k–GND → IINDPM 1.62–1.88 A ở 5 V | REGN 4.6–5.0 V khi VBUS 5 V |
+| | TS | REGN–5.23 k–TS, TS–30.1 k–GND, NTC 10 k (sheet [04]) → ngưỡng ~1 °C / ~60 °C | RT1 5.24 k, RT2 30.31 k của TI |
+| | Tụ | VBUS 2×10 µF 25 V + 0.1 µF; PMID 3×10 µF 25 V + 0.1 µF; SYS 5×10 µF 25 V + 0.1 µF; BAT 2×10 µF 25 V; REGN 4.7 µF 10 V; BTST1, BTST2 47 nF 25 V | pin table |
+| | L | 1 µH, Isat ≥ 4 A, Irms ≥ 3 A, DCR thấp; chọn họ có cả 2.2 µH cùng footprint | đỉnh tính ~2.7 A (boost 5 → 8.4 V, 1.88 A vào + gợn 1.35 A đỉnh-đỉnh) |
+| | BATP | 100 Ω → BAT (cực + pack) | pin table |
+| | SDRV | 1 nF 50 V 0402 → GND | không dùng ship FET |
+| | QON | TP + 0 Ω DNP sang PWR_BTN# | thoát ship mode |
+| | CE | → MCU PD7 (CHG_CE) + 100 k xuống GND | vẫn sạc khi MCU tắt |
+| | STAT | REGN–2.2 k–LED đỏ–STAT | đèn báo sạc |
+| | INT | → MCU PD3 (CHG_INT#), 10 k lên 3V3 | |
+| | SCL/SDA | I2C, 10 k lên 3V3 | |
+
+Port ra khỏi sheet: USB_DP, USB_DN, CC1_SENSE, CC2_SENSE, SYS, BAT, TS, I2C_SCL, I2C_SDA, CHG_INT#, CHG_CE, EFUSE_FLT#, PWR_BTN#, 3V3, GND.
+
+## 3. Sạc ở 5 V/2 A (ước tính, cần đo)
+- Công suất vào tối đa ≈ 5 V × 1.75 A (IINDPM điển hình) ≈ 8.75 W; hiệu suất boost ~92% → ≈ 8 W. Trừ tải hệ thống khi đang bật → dòng vào pin khoảng 1.0–1.1 A ở 7.4 V.
+- Pack 2S 18650 3000 mAh: khoảng 3–3.5 giờ từ cạn đến đầy (cả đoạn CV).
+
+## 4. Việc firmware
+1. Đặt VAC_OVP = 7 V; đặt ICHG theo cell; tắt hoặc giữ watchdog BQ25792.
+2. Đọc CC1/CC2_SENSE (lấy kênh có điện áp cao hơn), đặt IINDPM: mặc định → 500 mA, 1.5 A → 1.5 A, 3 A → để ILIM_HIZ giới hạn (~1.75 A). Chỉ chạy khi MCU bật; máy tắt thì BQ25792 dựa vào D+/D−.
+3. Kiểm tra trên mẫu: dòng sạc thực, nhiệt cuộn cảm, eFuse cắt đúng ~6.5 V, bật ở ~4.3 V, inrush khi cắm.
+4. EFUSE_FLT# (PB12): ngắt cạnh xuống → đọc trạng thái BQ25792, báo lỗi nguồn vào.
+
+## 5. Còn mở
+- Thư viện: symbol + footprint của BQ25792, TPS259470A, TVS1800 đã có trong TUNA_Altium_Lib (IntLib compile 2026-12-01). TVS2200 vẫn để trong thư viện nhưng không dùng.
+- Datasheet TVS1800 (SLVSED4A) chưa có bản PDF trong `hardware\library\datasheet` (workspace không tải được); cần chép tay `TVS_TI_TVS1800DRVR.pdf`.
+- Cuộn cảm 1 µH chưa chọn mã (cần footprint).
+- Cell 18650 cụ thể chưa chốt.
+- STUSB4500 không còn dùng trong thiết kế; symbol/footprint vẫn để trong thư viện.
+- Phương án khác nếu muốn rẻ/gọn hơn: chip sạc chỉ 5 V như BQ25887 (có cân bằng cell, nhưng không có power path). Chưa áp dụng.

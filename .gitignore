@@ -1,0 +1,33 @@
+# KiCad
+*-backups/
+*.kicad_prl
+fp-info-cache
+_autosave-*
+~*.lck
+# Build
+build/
+*.elf
+*.bin
+*.o
+# OS
+Thumbs.db
+.DS_Store
+# Altium (file tạm / lịch sử / preview do Altium tự sinh)
+History/
+__Previews/
+Project Logs for */
+Project Outputs for */
+*.SchDocPreview
+*.PcbDocPreview
+*.LOG
+*.~*
+~$*
+# Backup thư viện (lớn, giữ ở máy)
+hardware/library/backup/
+hardware/library/test/
+# draw.io file tạm
+.$*.bkp
+.$*.dtmp
+# Python
+__pycache__/
+*.pyc
