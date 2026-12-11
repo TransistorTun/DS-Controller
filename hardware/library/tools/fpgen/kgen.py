@@ -53,7 +53,9 @@ def clip_segment(a, b, obstacles):
     return out
 
 def pin1_dir(fp):
-    p1 = [p for p in fp['pads'] if p['num'] == '1'][0]
+    c = [p for p in fp['pads'] if p['num'] == fp.get('pin1', '1')] or [p for p in fp['pads'] if p['num'] in ('1', 'A')] \
+        or [p for p in fp['pads'] if p['num']]
+    p1 = c[0]
     if abs(p1['x']) >= abs(p1['y']) * (fp['body'][0] / fp['body'][1]):   # pad o canh trai/phai
         return p1, (-1 if p1['x'] < 0 else 1, 0)
     return p1, (0, -1 if p1['y'] < 0 else 1)
@@ -71,8 +73,9 @@ def build(fp):
     o = 0.1 + SILK_W/2
     L, B, R, T = -bw/2 - o, -bh/2 - o, bw/2 + o, bh/2 + o
     silk = []
-    for a, b in [((L, B), (R, B)), ((R, B), (R, T)), ((R, T), (L, T)), ((L, T), (L, B))]:
-        silk += clip_segment(a, b, obst)
+    if not fp.get('no_silk'):
+        for a, b in [((L, B), (R, B)), ((R, B), (R, T)), ((R, T), (L, T)), ((L, T), (L, B))]:
+            silk += clip_segment(a, b, obst)
     # dau pin 1: cham tron ngoai pad 1, theo huong ra ngoai
     p1, (dx, dy) = pin1_dir(fp)
     ext = (p1['w'] if dx else p1['h']) / 2 + MASK + SILK_CLR + 0.25
@@ -97,7 +100,7 @@ def kicad_mod(fp, g):
     A('  (property "Height" "%s")' % f(fp['height']))
     A('  (property "DFA_DEV_CLASS" "%s")' % fp['dfa'])
     A('  (property "Datasheet" "%s")' % fp['source'])
-    A('  (attr smd)')
+    A('  (attr %s)' % ('through_hole' if any(p.get('drill') is not None for p in fp['pads']) else 'smd'))
     ty = g['crt'][3] + 0.8
     A('  (fp_text reference "REF**" (at 0 %s) (layer "F.SilkS") (effects (font (size 1 1) (thickness 0.15))))' % f(ky(ty)))
     A('  (fp_text value "%s" (at 0 %s) (layer "F.Fab") (effects (font (size 1 1) (thickness 0.15))))' % (fp['name'], f(ky(g['crt'][1] - 0.8))))
@@ -116,7 +119,7 @@ def kicad_mod(fp, g):
     for (a, b) in g['silk']:
         A('  (fp_line (start %s %s) (end %s %s) (stroke (width %s) (type solid)) (layer "F.SilkS"))' % (f(a[0]), f(ky(a[1])), f(b[0]), f(ky(b[1])), f(SILK_W)))
     d = g['dot']
-    A('  (fp_circle (center %s %s) (end %s %s) (stroke (width 0.15) (type solid)) (fill solid) (layer "F.SilkS"))' % (f(d[0]), f(ky(d[1])), f(d[0] + d[2]/2), f(ky(d[1]))))
+    if not fp.get('no_silk'): A('  (fp_circle (center %s %s) (end %s %s) (stroke (width 0.15) (type solid)) (fill solid) (layer "F.SilkS"))' % (f(d[0]), f(ky(d[1])), f(d[0] + d[2]/2), f(ky(d[1]))))
     c_ = g['crt']
     A('  (fp_rect (start %s %s) (end %s %s) (stroke (width %s) (type solid)) (fill none) (layer "F.CrtYd"))' % (f(c_[0]), f(ky(c_[3])), f(c_[2]), f(ky(c_[1])), f(CRT_W)))
     # pads
@@ -137,7 +140,17 @@ def kicad_mod(fp, g):
                 prims.append('(gr_poly (pts %s) (width 0) (fill yes))' % ' '.join('(xy %s %s)' % (f(px - p['x']), f(-(py - p['y']))) for px, py in pts))
             A('    (primitives %s))' % ' '.join(prims))
             continue
-        A('  (pad "%s" smd rect (at %s %s) (size %s %s) (layers %s) (solder_mask_margin %s))' % (p['num'], f(p['x']), f(ky(p['y'])), f(p['w']), f(p['h']), ' '.join(lay), f(MASK)))
+        shp = {'rect': 'rect', 'circle': 'circle', 'oval': 'oval'}[p.get('shape', 'rect')]
+        mmg = p.get('mm', MASK)
+        if p.get('drill') is not None:                  # chan xuyen lo (PTH) hoac lo khong ma (NPTH)
+            d = p['drill']
+            dr = ('(drill %s)' % f(d)) if not isinstance(d, (tuple, list)) else ('(drill oval %s %s)' % (f(d[0]), f(d[1])))
+            if p.get('plated', True):
+                A('  (pad "%s" thru_hole %s (at %s %s) (size %s %s) %s (layers "*.Cu" "*.Mask") (solder_mask_margin %s))' % (p['num'], shp, f(p['x']), f(ky(p['y'])), f(p['w']), f(p['h']), dr, f(mmg)))
+            else:
+                A('  (pad "" np_thru_hole %s (at %s %s) (size %s %s) %s (layers "*.Cu" "*.Mask") (solder_mask_margin %s))' % (shp, f(p['x']), f(ky(p['y'])), f(p['w']), f(p['h']), dr, f(mmg)))
+            continue
+        A('  (pad "%s" smd %s (at %s %s) (size %s %s) (layers %s) (solder_mask_margin %s))' % (p['num'], shp, f(p['x']), f(ky(p['y'])), f(p['w']), f(p['h']), ' '.join(lay), f(mmg)))
     for (x, y, w, h) in fp.get('mask_ap', []):
         A('  (pad "" smd rect (at %s %s) (size %s %s) (layers "F.Mask"))' % (f(x), f(ky(y)), f(w), f(h)))
     for (x, y, w, h) in fp.get('paste', []):
@@ -203,13 +216,14 @@ def checks(fp):
     for i in range(len(P)):
         for j in range(i + 1, len(P)):
             a, b = P[i], P[j]
-            if a['num'] == b['num']: continue
+            if a['num'] == b['num'] or not a['num'] or not b['num']: continue
             gap = 9
             for ga in [pad_bbox(a)] + [tuple(r) for r in a.get('extra', [])]:
                 for gb in [pad_bbox(b)] + [tuple(r) for r in b.get('extra', [])]:
                     dx = max(gb[0] - ga[2], ga[0] - gb[2], 0); dy = max(gb[1] - ga[3], ga[1] - gb[3], 0)
                     gap = min(gap, math.hypot(dx, dy))
             if gap < mind: mind = gap; pair = (a['num'], b['num'])
+    if mind == 9: pair = None
     return dict(n_pads=len(nums), uniq=sorted(set(nums), key=lambda s: (len(s), s)), pitch=sorted(pitches),
                 min_gap=round(mind, 3), min_gap_pair=pair, mask_web=round(mind - 2*MASK, 3))
 

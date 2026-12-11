@@ -67,7 +67,23 @@ def convert(path):
             elif lay == ['F.Paste']:
                 A("    AddFill(%s, %s, %s, %s, eTopPaste);" % (m(x - w/2), m(y - hh/2), m(x + w/2), m(y + hh/2)))
             continue
+        if typ in ('thru_hole', 'np_thru_hole'):
+            dn = one(p, 'drill')
+            if len(dn) > 1 and dn[1] == 'oval':
+                dw, dh = float(dn[2]), float(dn[3])
+            else:
+                dw = dh = float(dn[1])
+            shp = {'rect': 0, 'circle': 1, 'oval': 1}.get(shape, 0)
+            A("    AddPadTH(%s, %s, %s, %s, %s, %d, %s, %s, %s, %s);" % (q(num), m(x), m(y), m(w), m(hh), shp,
+              m(min(dw, dh)), m(max(dw, dh)), 'True' if typ == 'thru_hole' else 'False', m(mm)))
+            boxes.append((x - w/2, y - hh/2, x + w/2, y + hh/2))
+            continue
         msk = m(mm) if 'F.Mask' in lay else m(-min(w, hh) / 2)     # khong co mask -> phu kin
+        if shape in ('circle', 'oval'):
+            pst = '0' if 'F.Paste' in lay else m(-min(w, hh) / 2)
+            A("    AddPadR(%s, %s, %s, %s, %s, %s, %s);" % (q(num), m(x), m(y), m(w), m(hh), msk, pst))
+            boxes.append((x - w/2, y - hh/2, x + w/2, y + hh/2))
+            continue
         pst = '0' if 'F.Paste' in lay else m(-min(w, hh) / 2)       # khong co paste -> khong in
         A("    AddPad(%s, %s, %s, %s, %s, %s, %s);" % (q(num), m(x), m(y), m(w), m(hh), msk, pst))
         boxes.append((x - w/2, y - hh/2, x + w/2, y + hh/2))
@@ -211,6 +227,67 @@ Begin
     Inc(nMaskErr);
   End;
   Dbg(' c');
+End;
+
+Procedure AddPadR(Nm : String; X, Y, W, H, Msk, Pst : Double);
+// pad SMD tron (W = H) hoac oval
+Var Pd : IPCB_Pad; Ch : TPadCache;
+Begin
+  Pd := PCBServer.PCBObjectFactory(ePadObject, eNoDimension, eCreate_Default);
+  Pd.Mode := ePadMode_Simple;
+  Pd.Layer := eTopLayer;
+  Pd.HoleSize := 0;
+  Pd.X := C(X) + OX; Pd.Y := C(Y) + OY;
+  Pd.TopXSize := C(W); Pd.TopYSize := C(H);
+  Pd.TopShape := eRounded;
+  Pd.Rotation := 0;
+  Pd.Name := Nm;
+  Reg(Pd);
+  Try
+    Ch := Pd.GetState_Cache;
+    Ch.SolderMaskExpansion := C(Msk);
+    Ch.SolderMaskExpansionValid := eCacheManual;
+    Ch.PasteMaskExpansion := C(Pst);
+    Ch.PasteMaskExpansionValid := eCacheManual;
+    Pd.SetState_Cache := Ch;
+  Except
+    Inc(nMaskErr);
+  End;
+End;
+
+Procedure AddPadTH(Nm : String; X, Y, W, H : Double; Shp : Integer; Hole, HoleLen : Double; Pl : Boolean; Msk : Double);
+// chan xuyen lo: Shp 0 = vuong, 1 = tron/oval. HoleLen > Hole -> lo khe (slot) theo truc dai cua pad.
+// Pl = False -> lo khong ma (NPTH)
+Var Pd : IPCB_Pad; Ch : TPadCache; S : TShape;
+Begin
+  Pd := PCBServer.PCBObjectFactory(ePadObject, eNoDimension, eCreate_Default);
+  Pd.Mode := ePadMode_Simple;
+  Pd.Layer := eMultiLayer;
+  Pd.X := C(X) + OX; Pd.Y := C(Y) + OY;
+  If Shp = 0 Then S := eRectangular Else S := eRounded;
+  Pd.TopShape := S; Pd.MidShape := S; Pd.BotShape := S;
+  Pd.TopXSize := C(W); Pd.TopYSize := C(H);
+  Pd.MidXSize := C(W); Pd.MidYSize := C(H);
+  Pd.BotXSize := C(W); Pd.BotYSize := C(H);
+  Pd.HoleSize := C(Hole);
+  If HoleLen > Hole + 0.001 Then
+  Begin
+    Pd.HoleType := eSlotHole;
+    Pd.HoleWidth := C(HoleLen);
+    If H > W Then Pd.HoleRotation := 90 Else Pd.HoleRotation := 0;
+  End;
+  Pd.Plated := Pl;
+  Pd.Rotation := 0;
+  Pd.Name := Nm;
+  Reg(Pd);
+  Try
+    Ch := Pd.GetState_Cache;
+    Ch.SolderMaskExpansion := C(Msk);
+    Ch.SolderMaskExpansionValid := eCacheManual;
+    Pd.SetState_Cache := Ch;
+  Except
+    Inc(nMaskErr);
+  End;
 End;
 
 Procedure AddTrk(X1, Y1, X2, Y2 : Double; Ly : TLayer; W : Double);

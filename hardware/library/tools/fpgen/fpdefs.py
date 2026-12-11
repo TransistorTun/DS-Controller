@@ -2,8 +2,12 @@
 # nhin tu mat tren (top view). Goc = tam than linh kien (SMD).
 # Moi so lieu ghi nguon (trang/hinh datasheet). "SUY RA" = datasheet khong cho land pattern.
 
-def pad(num, x, y, w, h, paste=True, mask=True):
-    return dict(num=str(num), x=x, y=y, w=w, h=h, paste=paste, mask=mask)
+def pad(num, x, y, w, h, paste=True, mask=True, **kw):
+    """kw: shape='rect'|'circle'|'oval', drill=d hoac (w, h) khe, plated=True/False (False = NPTH, num ''),
+    mm=solder mask margin rieng (mac dinh 0.05)."""
+    d = dict(num=str(num), x=x, y=y, w=w, h=h, paste=paste, mask=mask)
+    d.update(kw)
+    return d
 
 def side_row(nums, start, step, fixed, axis, w, h):
     """nums dat lien tiep; axis='y' -> pad cung X=fixed, Y chay tu start buoc step."""
@@ -245,3 +249,103 @@ FPS.append(dict(
     pads=P, body=(2.0, 2.0), height=0.8, dfa='mlf',
     paste=[(0, 0.45, 1.0, 0.7), (0, -0.45, 1.0, 0.7)], derived=False,
     note='Stencil EP 2 o 1.0x0.7 (88%); via EP tuy chon'))
+
+# ======================= Đợt 4 (2026-12-10): DS-Controller rev5 =======================
+# 15 --------------------------------------------------------------- FIDUCIAL 1 mm
+FPS.append(dict(
+    name='PKG_FIDUCIAL_1MM', part='FIDUCIAL', mfr='N/A',
+    descr='Fiducial: dong tron 1.0mm, mo mask 2.0mm, khong paste',
+    source='Khong co datasheet: theo thuc hanh SMT chung (IPC-7351 / huong dan JLC: dong 1mm, vung trong 2mm)',
+    pads=[pad(1, 0, 0, 1.0, 1.0, paste=False, shape='circle', mm=0.5)], body=(2.0, 2.0), height=0.035, dfa='tbd',
+    paste=[], derived=True, no_silk=True,
+    note='De xuat: dat 3 fiducial khong doi xung o 3 goc board'))
+
+# 16 --------------------------------------------------------------- TEST POINT pad SMD tron 1.0 mm
+FPS.append(dict(
+    name='PKG_TP_SMD_1MM', part='TEST_POINT', mfr='N/A',
+    descr='Test point: pad SMD tron 1.0mm, mask +0.05, khong paste',
+    source='Khong co datasheet: pad do bang que / pogo, chon 1.0mm (user chot 2026-12-10)',
+    pads=[pad(1, 0, 0, 1.0, 1.0, paste=False, shape='circle')], body=(1.0, 1.0), height=0.035, dfa='tbd',
+    paste=[], derived=True, no_silk=True,
+    note='Khong paste de pad phang cho que do; muon co diem han thi bat paste'))
+
+# 17 --------------------------------------------------------------- Header 1x7 2.54 mm thang (OLED)
+P = [pad(i + 1, 0, round(7.62 - 2.54 * i, 4), 1.7, 1.7, paste=False, shape='rect' if i == 0 else 'circle', drill=1.0)
+     for i in range(7)]
+FPS.append(dict(
+    name='PKG_HDR_1X7_P2.54_V', part='HEADER_1X7_2.54_FEMALE', mfr='Generic',
+    descr='Header cai 1x7 buoc 2.54mm thang, THT; chan 1 vuong',
+    source='Chuan header 2.54mm (chan vuong 0.64mm): lo 1.0mm, pad 1.7mm; than danh dinh 2.54 x 17.78',
+    pads=P, body=(2.54, 17.78), height=8.5, dfa='conn-th',
+    paste=[], derived=True,
+    note='Generic (chua chot ma header/module OLED): kiem lai khi chon ma cu the'))
+
+# 18 --------------------------------------------------------------- Alps SKRHAAE010 (cong tac 5 huong)
+# Land Dimensions (p3, nhin tu mat lap): pad tin hieu: mep ngoai 8.5, mep trong 5.8 -> dai 1.35, tam x = +-3.575;
+# cao 1.0 (giua), 3 pad: tong 3.85, khe trong 1.85 -> pitch 1.425. Pad giu 2.0 x 1.8 (9.9 / 6.3) tai y = +-4.05.
+# Thu tu chan theo Dimensions (p2, mat tren): 1/2/3 ben trai tu tren xuong, 4/5/6 ben phai tu tren xuong.
+P = [pad(n, x, y, 1.35, 1.0) for (n, x, y) in
+     [(1, -3.575, 1.425), (2, -3.575, 0), (3, -3.575, -1.425), (4, 3.575, 1.425), (5, 3.575, 0), (6, 3.575, -1.425)]]
+P += [pad('MP', 0, 4.05, 2.0, 1.8), pad('MP', 0, -4.05, 2.0, 1.8)]
+FPS.append(dict(
+    name='SW_SKRHAAE010', part='SKRHAAE010', mfr='Alps Alpine',
+    descr='Cong tac 5 huong SKRH 7.5x7.5mm SMD, 6 chan + 2 pad giu (MP)',
+    source='Alps SKRHAAE010: Dimensions (p2), Land Dimensions (p3, viewed from mounting face)',
+    pads=P, body=(7.5, 7.5), height=5.0, dfa='conn-sm', paste=[], derived=False,
+    note='Pad giu 2 cai cung ten MP (khong noi dien); Allegro can doi ten neu xuat sang'))
+
+# ======================= Đợt 5 (2026-12-11): lay tu thu vien KiCad 10 chinh thuc =======================
+# Thu vien KiCad sinh footprint theo ban ve hang (link datasheet trong descr). Goc doi ve tam than (F.Fab).
+# Chieu cao: ghi chu 'CAN KIEM' khi chua doi chieu datasheet.
+from kicadlib2defs import conv as _kc
+_K = '/mnt/user-data/uploads/footprints/'
+FPS += [
+    _kc(_K + 'Connector_JST.pretty/JST_SH_SM03B-SRSS-TB_1x03-1MP_P1.00mm_Horizontal.kicad_mod',
+        'PKG_CONN_JST_SM03B-SRSS-TB', 'SM03B-SRSS-TB', 'JST', 'JST SH 1.0mm 3P SMD cam ngang + 2 MP',
+        2.95, 'conn-sm', 'Height CAN KIEM eSH.pdf; MP -> 4 (trai), 5 (phai) theo symbol', mp=('4', '5')),
+    _kc(_K + 'Connector_JST.pretty/JST_GH_SM09B-GHS-TB_1x09-1MP_P1.25mm_Horizontal.kicad_mod',
+        'PKG_CONN_JST_SM09B-GHS-TB', 'SM09B-GHS-TB', 'JST', 'JST GH 1.25mm 9P SMD cam ngang + 2 MP',
+        4.25, 'conn-sm', 'Height CAN KIEM eGH.pdf; MP -> 10 (trai), 11 (phai) theo symbol', mp=('10', '11')),
+    _kc(_K + 'Connector_JST.pretty/JST_XH_S2B-XH-A_1x02_P2.50mm_Horizontal.kicad_mod',
+        'PKG_CONN_JST_S2B-XH-A', 'S2B-XH-A', 'JST', 'JST XH 2.5mm 2P THT cam ngang (loa)',
+        7.0, 'conn-th', 'Hang thegioiic la XH2.54 OEM: kiem chan/khoang cach tren mau that; Height CAN KIEM eXH.pdf'),
+    _kc(_K + 'LED_SMD.pretty/LED_WS2812B-2020_PLCC4_2.0x2.0mm.kicad_mod',
+        'PKG_LED_WS2812B-2020', 'WS2812B-2020', 'Worldsemi', 'LED RGB dia chi 2.0x2.0mm, 4 pad',
+        0.84, 'chip-0805', 'Height CAN KIEM datasheet V1.2'),
+    _kc(_K + 'Crystal.pretty/Crystal_SMD_5032-2Pin_5.0x3.2mm.kicad_mod',
+        'PKG_XTAL_5032-2', 'ECS-80-12-30Q-DS-TR', 'ECS', 'Thach anh 5.0x3.2mm 2 pad',
+        0.8, 'sm-can', 'Land generic 5032-2 (HKC) cua KiCad: CAN DOI CHIEU ban ve ECX-53Q'),
+    _kc(_K + 'Inductor_SMD.pretty/L_Sunlord_MWSA0503S.kicad_mod',
+        'PKG_IND_MWSA0503S', 'MWSA0503S-4R7MT', 'Sunlord', 'Cuon cam molded 5.4x5.2x2.8mm',
+        2.8, 'chip-ge-1210', ''),
+    _kc(_K + 'Inductor_SMD.pretty/L_0805_2012Metric.kicad_mod',
+        'IND_0805', 'MLZ2012M150W', 'TDK', 'Cuon cam 0805 (2012), land IPC-7351 nominal',
+        1.25, 'chip-0805', 'Land IPC generic, chua doi chieu TDK MLZ2012'),
+    _kc(_K + 'Battery.pretty/BatteryHolder_Keystone_3000_1x12mm.kicad_mod',
+        'PKG_BATT_KEYSTONE_3000', '3000', 'Keystone', 'De pin cuc 12mm SMT: 2 tab (+) va pad tron (-) 10.2mm',
+        3.17, 'sm-can', 'Pad (-) la dong duoi pin: khong dat via/duong khac trong vung nay'),
+    _kc(_K + 'Rotary_Encoder.pretty/RotaryEncoder_Alps_EC11E-Switch_Vertical_H20mm.kicad_mod',
+        'SW_EC11E15244G1', 'EC11E15244G1', 'Alps Alpine', 'Encoder EC11 co nut nhan, truc dung 20mm, THT',
+        20.0, 'conn-th', 'MP = 2 chan giu (lo khe)'),
+    _kc(_K + 'Connector.pretty/Tag-Connect_TC2030-IDC-NL_2x03_P1.27mm_Vertical.kicad_mod',
+        'PKG_TC2030-IDC-NL', 'TC2030-IDC-NL', 'Tag-Connect', 'Pad cap Tag-Connect TC2030 No-Legs: 6 pad 0.787 + 3 lo NPTH 0.991',
+        0.035, 'tbd', 'Khong lap linh kien; giu vung trong quanh pad theo ban ve Tag-Connect'),
+]
+
+# ======================= Đợt 6 (2026-12-11) =======================
+FPS.append(dict(
+    name='PKG_SW_TACT_6X6_SMD', part='KH-6X6X5H-STM', mfr='Kinghelm',
+    descr='Nut nhan 6x6mm cao 5mm SMD 4 chan; A-B noi nhau = pin 1-2, C-D noi nhau = pin 3-4',
+    source='Kinghelm KH-6X6X5H-STM (RS6647WA-LF): Recommended P.C.B layout 10.0/8.0 x 5.5/3.5 -> pad 1.0x1.0 tai (+-4.5, +-2.25); than 6x6',
+    pads=[pad('1', -4.5, 2.25, 1.0, 1.0), pad('2', 4.5, 2.25, 1.0, 1.0),
+          pad('3', -4.5, -2.25, 1.0, 1.0), pad('4', 4.5, -2.25, 1.0, 1.0)],
+    body=(6.0, 6.0), height=5.0, dfa='conn-sm', paste=[], derived=False,
+    note='Pin A,B,C,D cua ban ve -> 1,2,3,4 theo symbol SW_KINGHELM_KH-6X6X5H-SMT-FS-D (1-2 / 3-4 noi trong)'))
+FPS.append(_kc(_K + 'Connector_JST.pretty/JST_XH_S3B-XH-SM4-TB_1x03-1MP_P2.50mm_Horizontal.kicad_mod',
+    'PKG_CONN_JST_S3B-XH-SM4-TB', 'S3B-XH-SM4-TB', 'JST', 'JST XH 2.5mm 3P SMD cam ngang + 2 MP (pin 2S: BAT+/MID/BAT-)',
+    9.9, 'conn-sm', 'Height CAN KIEM eXH.pdf'))
+
+# ======================= Đợt 7 (2026-12-11): dau motor rung =======================
+FPS.append(_kc(_K + 'Connector_JST.pretty/JST_SH_SM02B-SRSS-TB_1x02-1MP_P1.00mm_Horizontal.kicad_mod',
+    'PKG_CONN_JST_SM02B-SRSS-TB', 'SM02B-SRSS-TB', 'JST', 'JST SH 1.0mm 2P SMD cam ngang + 2 MP (motor rung)',
+    2.95, 'conn-sm', 'Height CAN KIEM eSH.pdf; MP khong noi mang'))
